@@ -1,0 +1,6 @@
+# Compiled programs
+*.exe
+
+# Local student records and generated reports
+students.dat
+ReportCard_*.txt
