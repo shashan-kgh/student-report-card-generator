@@ -29,12 +29,22 @@
 #include <stdexcept>
 #include <limits>
 #include <sstream>
+#include <cmath>
 
 using namespace std;
 
 // ------------------------------------------------------------
 //  Helper functions for safe input
 // ------------------------------------------------------------
+string trim(const string &value) {
+    const string whitespace = " \t\r\n\f\v";
+    size_t first = value.find_first_not_of(whitespace);
+    if (first == string::npos) return "";
+    return value.substr(first, value.find_last_not_of(whitespace) - first + 1);
+}
+
+bool validAge(int age) { return age >= 1 && age <= 150; }
+
 string readLine(const string &prompt) {
     string s;
     cout << prompt;
@@ -74,6 +84,23 @@ float readFloat(const string &prompt) {
     }
 }
 
+// Prompt again until a required field is valid.
+string readRequired(const string &prompt) {
+    while (true) {
+        string value = trim(readLine(prompt));
+        if (!value.empty()) return value;
+        cout << "  [!] This field cannot be empty.\n";
+    }
+}
+
+int readPositiveInt(const string &prompt) {
+    while (true) {
+        int value = readInt(prompt);
+        if (value > 0) return value;
+        cout << "  [!] Please enter a number greater than zero.\n";
+    }
+}
+
 // ------------------------------------------------------------
 //  Class: Subject  (name + marks obtained + maximum marks)
 // ------------------------------------------------------------
@@ -87,14 +114,19 @@ public:
     Subject() : name(""), marks(0), maxMarks(100) {}
 
     Subject(const string &n, float m, float mx = 100) : name(n), maxMarks(mx) {
+        if (trim(n).empty()) throw invalid_argument("Subject name cannot be empty.");
+        if (!isfinite(mx) || mx <= 0)
+            throw out_of_range("Maximum marks must be finite and greater than zero.");
         setMarks(m);
     }
 
     // Setter with validation -> throws exception on bad data
     void setMarks(float m) {
-        if (m < 0 || m > maxMarks)
-            throw out_of_range("Marks must be between 0 and " +
-                               to_string((int)maxMarks));
+        if (!isfinite(m) || m < 0 || m > maxMarks) {
+            ostringstream message;
+            message << "Marks must be finite and between 0 and " << maxMarks << ".";
+            throw out_of_range(message.str());
+        }
         marks = m;
     }
 
@@ -140,6 +172,10 @@ public:
 
     Student(int roll, const string &n, int a, const string &c)
         : Person(n, a), rollNo(roll), course(c) {
+        if (roll <= 0) throw invalid_argument("Roll number must be greater than zero.");
+        if (!validAge(a)) throw invalid_argument("Age must be between 1 and 150.");
+        if (trim(n).empty() || trim(c).empty())
+            throw invalid_argument("Name and course cannot be empty.");
         totalStudents++;
     }
 
@@ -169,11 +205,21 @@ public:
     const vector<Subject> &getSubjects() const { return subjects; }
 
     // ----- subject handling -----
-    void addSubject(const Subject &s) { subjects.push_back(s); }
+    bool hasSubject(const string &subName) const {
+        for (const auto &subject : subjects)
+            if (trim(subject.getName()) == trim(subName)) return true;
+        return false;
+    }
+
+    void addSubject(const Subject &s) {
+        if (hasSubject(s.getName()))
+            throw invalid_argument("A subject with this name already exists.");
+        subjects.push_back(s);
+    }
 
     bool updateMarks(const string &subName, float newMarks) {
         for (auto &s : subjects) {
-            if (s.getName() == subName) {
+            if (trim(s.getName()) == trim(subName)) {
                 s.setMarks(newMarks);  // may throw
                 return true;
             }
@@ -182,21 +228,21 @@ public:
     }
 
     // ----- calculations -----
-    float getTotal() const {
-        float t = 0;
+    double getTotal() const {
+        double t = 0;
         for (const auto &s : subjects) t += s.getMarks();
         return t;
     }
 
-    float getMaxTotal() const {
-        float t = 0;
+    double getMaxTotal() const {
+        double t = 0;
         for (const auto &s : subjects) t += s.getMaxMarks();
         return t;
     }
 
     // Weight each subject by its maximum marks when calculating the overall percentage.
     float getPercentage() const {
-        float mx = getMaxTotal();
+        double mx = getMaxTotal();
         return mx == 0 ? 0 : (getTotal() / mx) * 100.0f;
     }
 
@@ -364,21 +410,36 @@ public:
     }
 
     void addStudent() {
-        int roll = readInt("Roll number: ");
+        int roll = readPositiveInt("Roll number: ");
         if (find(roll)) {
             cout << "  [!] A student with this roll number already exists.\n";
             return;
         }
-        string name = readLine("Name: ");
-        int age = readInt("Age: ");
-        string course = readLine("Course (e.g. BTech-CSE): ");
+        string name = readRequired("Name: ");
+        int age;
+        while (true) {
+            age = readInt("Age: ");
+            if (validAge(age)) break;
+            cout << "  [!] Age must be between 1 and 150.\n";
+        }
+        string course = readRequired("Course (e.g. BTech-CSE): ");
 
         Student s(roll, name, age, course);
 
-        int n = readInt("Number of subjects: ");
-        for (int i = 1; i <= n; i++) {
-            string sub = readLine("  Subject " + to_string(i) + " name: ");
-            float mx = readFloat("  Maximum marks: ");
+        int n = readPositiveInt("Number of subjects: ");
+        for (int i = 0; i < n; i++) {
+            string sub;
+            while (true) {
+                sub = readRequired("  Subject " + to_string(i + 1) + " name: ");
+                if (!s.hasSubject(sub)) break;
+                cout << "  [!] A subject with this name already exists.\n";
+            }
+            float mx;
+            while (true) {
+                mx = readFloat("  Maximum marks: ");
+                if (isfinite(mx) && mx > 0) break;
+                cout << "  [!] Maximum marks must be finite and greater than zero.\n";
+            }
             while (true) {
                 float m = readFloat("  Marks obtained: ");
                 try {
@@ -407,7 +468,7 @@ public:
     }
 
     void generateReport() {
-        int roll = readInt("Enter roll number: ");
+        int roll = readPositiveInt("Enter roll number: ");
         Student *s = find(roll);
         if (!s) {
             cout << "  [!] Student not found.\n";
@@ -419,26 +480,29 @@ public:
     }
 
     void updateMarks() {
-        int roll = readInt("Enter roll number: ");
+        int roll = readPositiveInt("Enter roll number: ");
         Student *s = find(roll);
         if (!s) {
             cout << "  [!] Student not found.\n";
             return;
         }
         string sub = readLine("Subject name to update: ");
-        float m = readFloat("New marks: ");
-        try {
-            if (s->updateMarks(sub, m))
-                cout << "Marks updated.\n";
-            else
-                cout << "  [!] Subject not found for this student.\n";
-        } catch (const out_of_range &e) {
-            cout << "  [!] " << e.what() << "\n";
+        while (true) {
+            float m = readFloat("New marks: ");
+            try {
+                if (s->updateMarks(sub, m))
+                    cout << "Marks updated.\n";
+                else
+                    cout << "  [!] Subject not found for this student.\n";
+                return;
+            } catch (const out_of_range &e) {
+                cout << "  [!] " << e.what() << "\n";
+            }
         }
     }
 
     void deleteStudent() {
-        int roll = readInt("Enter roll number to delete: ");
+        int roll = readPositiveInt("Enter roll number to delete: ");
         // Move matching records to the end, then erase them from the vector.
         auto it = remove_if(students.begin(), students.end(),
                             [roll](const Student &s) { return s.getRollNo() == roll; });

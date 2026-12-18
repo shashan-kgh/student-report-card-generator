@@ -12,14 +12,14 @@ Enter student and subject details once, then use the same records to update mark
 
 | Menu | Action and input | Output or effect | Implementation |
 | --- | --- | --- | --- |
-| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Duplicate roll numbers are rejected. | [`StudentManager::addStudent`](StudentReportCard.cpp#L366) |
-| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L396) |
-| **3** | Enter a roll number to generate a report. Enter `y` to export it. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Export writes `ReportCard_<roll>.txt`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L409) |
-| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Marks outside the subject's allowed range are rejected. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L421) |
-| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L453) |
-| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L468) |
-| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L440) |
-| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L495) |
+| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Roll numbers must be positive and unique. Age must be 1–150, required text fields must be nonblank, subject counts and maximum marks must be positive, and subject names must be unique within a student. | [`StudentManager::addStudent`](StudentReportCard.cpp#L412) |
+| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L457) |
+| **3** | Enter a roll number to generate a report. Enter `y` to export it. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Export writes `ReportCard_<roll>.txt`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L470) |
+| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Non-finite marks or marks outside the subject's allowed range are rejected and can be retried. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L482) |
+| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L517) |
+| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L532) |
+| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L504) |
+| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L559) |
 
 ## How it works
 
@@ -55,7 +55,7 @@ flowchart TD
 
 All application code lives in [`StudentReportCard.cpp`](StudentReportCard.cpp). The `main` loop routes menu choices to `StudentManager`, which owns an in-memory vector of students and handles storage. `Person` provides a common name and age interface. `Student` extends it with a roll number, course, and subjects, calculates grades, and provides the student record format. `Subject` stores marks and checks their range. `ReportCard` writes the same report format to the console or to a file.
 
-Overall percentage is `100 × total marks earned ÷ total maximum marks`. A subject's percentage uses its own marks and maximum. If the maximum is zero, the corresponding percentage is zero.
+Overall percentage is `100 × total marks earned ÷ total maximum marks`. A subject's percentage uses its own marks and maximum. Maximum marks must be finite and positive.
 
 | Percentage | ≥ 90 | ≥ 80 | ≥ 70 | ≥ 60 | ≥ 50 | < 50 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -91,6 +91,8 @@ To inspect or back up records, choose **0 · Save & Exit**, then open or copy `s
 ```text
 .
 ├── StudentReportCard.cpp  # Entry point, models, menu, grading, and storage
+├── tests/
+│   └── test_regressions.py # Command-line regression checks (Python 3)
 ├── README.md              # Setup and usage guide
 ├── LICENSE                # MIT license text
 └── .gitignore             # Local records, reports, and Windows executables
@@ -185,7 +187,7 @@ Screenshot placeholders for future captures using fictional data:
 
 ## Testing and verification
 
-The repository has no automated test suite. For a manual check, run the [sample walkthrough](#save-a-report-card-as-a-text-file) in an empty working directory using a fresh build. Verify that `ReportCard_247.txt` contains `92.00 %`, then restart from that same directory and confirm the roster contains the sample record. To check other paths, use **5** to find `Maya`, **4** to update `Programming`, **6** to view the ranking, and **7** to remove the test record.
+The regression suite uses Python 3 and a C++11 compiler (GCC by default; set the CXX environment variable to use another compiler). Run it from the repository root with `python tests/test_regressions.py`. The tests compile the application and use temporary directories and fictional records. For a manual check, run the [sample walkthrough](#save-a-report-card-as-a-text-file) in an empty working directory using a fresh build. Verify that `ReportCard_247.txt` contains `92.00 %`, then restart from that same directory and confirm the roster contains the sample record. To check other paths, use **5** to find `Maya`, **4** to update `Programming`, **6** to view the ranking, and **7** to remove the test record.
 
 There is no GitHub Actions workflow or hosted deployment. The application is built and run locally.
 
