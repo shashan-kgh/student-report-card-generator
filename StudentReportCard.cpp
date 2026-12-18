@@ -58,41 +58,45 @@ string trim(const string &value) {
 
 bool validAge(int age) { return age >= 1 && age <= 150; }
 
+// Propagate closed input to main, outside any partially completed menu action.
+class InputClosed : public exception {};
+
 string readLine(const string &prompt) {
     string s;
     cout << prompt;
-    getline(cin, s);
-    return s;
+    if (!getline(cin, s)) throw InputClosed();
+    return trim(s);
 }
 
 int readInt(const string &prompt) {
     while (true) {
-        cout << prompt;
-        string s;
-        getline(cin, s);
+        string s = readLine(prompt);
         try {
             size_t pos;
             int v = stoi(s, &pos);
             if (pos != s.size()) throw invalid_argument("extra chars");
             return v;
-        } catch (...) {
+        } catch (const invalid_argument &) {
             cout << "  [!] Please enter a valid whole number.\n";
+        } catch (const out_of_range &) {
+            cout << "  [!] Whole number is out of range.\n";
         }
     }
 }
 
 float readFloat(const string &prompt) {
     while (true) {
-        cout << prompt;
-        string s;
-        getline(cin, s);
+        string s = readLine(prompt);
         try {
             size_t pos;
             float v = stof(s, &pos);
-            if (pos != s.size()) throw invalid_argument("extra chars");
+            if (pos != s.size() || !isfinite(v))
+                throw invalid_argument("invalid number");
             return v;
-        } catch (...) {
-            cout << "  [!] Please enter a valid number.\n";
+        } catch (const invalid_argument &) {
+            cout << "  [!] Please enter a valid finite number.\n";
+        } catch (const out_of_range &) {
+            cout << "  [!] Number is out of range.\n";
         }
     }
 }
@@ -720,37 +724,43 @@ int main() {
     if (!manager.loadFromFile()) return 1;
     int choice;
 
-    do {
-        cout << "\n========== STUDENT REPORT CARD GENERATOR ==========\n";
-        cout << " 1. Add new student\n";
-        cout << " 2. Show all students\n";
-        cout << " 3. Generate report card\n";
-        cout << " 4. Update marks\n";
-        cout << " 5. Search student by name\n";
-        cout << " 6. Rank list (topper first)\n";
-        cout << " 7. Delete student\n";
-        cout << " 0. Save & Exit\n";
-        cout << "===================================================\n";
-        choice = readInt("Enter your choice: ");
+    bool inputError = false;
+    try {
+        do {
+            cout << "\n========== STUDENT REPORT CARD GENERATOR ==========\n";
+            cout << " 1. Add new student\n";
+            cout << " 2. Show all students\n";
+            cout << " 3. Generate report card\n";
+            cout << " 4. Update marks\n";
+            cout << " 5. Search student by name\n";
+            cout << " 6. Rank list (topper first)\n";
+            cout << " 7. Delete student\n";
+            cout << " 0. Save & Exit\n";
+            cout << "===================================================\n";
+            choice = readInt("Enter your choice: ");
 
-        switch (choice) {
-            case 1: manager.addStudent(); break;
-            case 2: manager.showAll(); break;
-            case 3: manager.generateReport(); break;
-            case 4: manager.updateMarks(); break;
-            case 5: manager.searchByName(); break;
-            case 6: manager.rankList(); break;
-            case 7: manager.deleteStudent(); break;
-            case 0:
-                if (!manager.saveToFile()) {
-                    cerr << "  [!] Save failed. Goodbye.\n";
-                    return 1;
-                }
-                cout << "Data saved. Goodbye!\n";
-                break;
-            default: cout << "  [!] Invalid choice.\n";
-        }
-    } while (choice != 0);
+            switch (choice) {
+                case 1: manager.addStudent(); break;
+                case 2: manager.showAll(); break;
+                case 3: manager.generateReport(); break;
+                case 4: manager.updateMarks(); break;
+                case 5: manager.searchByName(); break;
+                case 6: manager.rankList(); break;
+                case 7: manager.deleteStudent(); break;
+                case 0: break;
+                default: cout << "  [!] Invalid choice.\n";
+            }
+        } while (choice != 0);
+    } catch (const InputClosed &) {
+        inputError = !cin.eof() || cin.bad();
+        cout << "\nInput ended or is unavailable. Saving completed records.\n";
+    }
 
-    return 0;
+    if (!manager.saveToFile()) {
+        cerr << "  [!] Save failed. Goodbye.\n";
+        return 1;
+    }
+    cout << "Data saved. Goodbye!\n";
+
+    return inputError ? 1 : 0;
 }

@@ -118,6 +118,42 @@ class ReportCardTests(unittest.TestCase):
         self.assertEqual(self.data.read_bytes(), original)
 
 
+    def test_numeric_input_and_whitespace(self):
+        output = self.run_app("", "abc", "9999999999999999", "1x", " 1 ",
+                              " 247 ", " Maya Demo ", " 20 ", " Computing ", " 1 ",
+                              " Math ", "NaN", "+inf", "-inf", "1e999", "100x", " 100 ",
+                              "NaN", "abc", "", "1e999", " 92 ", " 0 ")
+        self.assertIn("valid whole number", output)
+        self.assertIn("Whole number is out of range", output)
+        self.assertIn("valid finite number", output)
+        self.assertIn("Number is out of range", output)
+        self.assertIn("Student added successfully", output)
+        self.assertIn("92 100", self.data.read_text())
+
+    def test_eof_cancels_incomplete_student_and_saves_completed_record(self):
+        original = b"247\nMaya Demo\n20\nComputing\n1\nMath\n92 100\n"
+        self.data.write_bytes(original)
+        for lines in ((), ("1",), ("1", "300", "Partial", "20", "CS", "1", "Math", "100")):
+            with self.subTest(lines=lines):
+                result = subprocess.run([str(self.binary)], cwd=self.root,
+                    input="\n".join(lines), text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Input ended", result.stdout)
+                self.assertIn("Data saved", result.stdout)
+                self.assertEqual(self.data.read_bytes(), original)
+
+    def test_eof_does_not_claim_success_when_save_fails(self):
+        original = b"247\nMaya Demo\n20\nComputing\n1\nMath\n92 100\n"
+        self.data.write_bytes(original)
+        (self.root / "students.dat.tmp").mkdir()
+        result = subprocess.run([str(self.binary)], cwd=self.root, input="",
+            text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Data saved", result.stdout)
+        self.assertIn("Save failed", result.stderr)
+        self.assertEqual(self.data.read_bytes(), original)
+
+
     def test_grading_thresholds_and_pass_rule(self):
         self.run_app("1", "301", "Demo One", "20", "CS", "2",
                      "Math", "100", "30", "Programming", "300", "270",
