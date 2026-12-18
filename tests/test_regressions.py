@@ -61,6 +61,63 @@ class ReportCardTests(unittest.TestCase):
         self.assertIn("Maya Demo", self.run_app("2", "0"))
 
 
+    def test_corrupt_or_duplicate_data_never_overwritten(self):
+        valid = "247\nMaya Demo\n20\nComputing\n1\nMath\n92 100\n"
+        for bad in ("bad", "248\nName\n20\nComputing\n1\nMath\n", valid,
+                    "248\nName\n20\nComputing\n1\nMath\nnan 100\n",
+                    "248\nName\n20\nComputing\n1\nMath\n50 0\n",
+                    "248\nName\n20\nComputing\n2\nMath\n40 100\nMath\n30 100\n",
+                    "248\nName\n20\nComputing\n1\nMath\n50 100 junk\n"):
+            with self.subTest(record=bad):
+                original = (valid + bad).encode()
+                self.data.write_bytes(original)
+                output = self.run_app("0", status=1)
+                self.assertIn("Cannot load", output)
+                self.assertEqual(self.data.read_bytes(), original)
+                self.assertFalse((self.root / "students.dat.bak").exists())
+
+    def test_safe_save_backup_and_precision(self):
+        original = b"247\r\nMaya Demo\r\n20\r\nComputing\r\n1\r\nMath\r\n92 100\r\n"
+        self.data.write_bytes(original)
+        output = self.run_app("4", "247", "Math", "91.234567", "0")
+        self.assertIn("Data saved", output)
+        self.assertEqual((self.root / "students.dat.bak").read_bytes(), original)
+        saved = self.data.read_bytes()
+        self.assertIn(b"91.234", saved)
+        self.assertIn("91.23", self.run_app("2", "0"))
+        self.assertEqual(self.data.read_bytes(), saved)
+
+    def test_failed_save_and_export_preserve_original(self):
+        original = b"247\nMaya Demo\n20\nComputing\n1\nMath\n92 100\n"
+        self.data.write_bytes(original)
+        (self.root / "students.dat.tmp").write_bytes(b"stale temporary")
+        output = self.run_app("4", "247", "Math", "90", "0", status=1)
+        self.assertNotIn("Data saved", output)
+        self.assertEqual(self.data.read_bytes(), original)
+        self.assertEqual((self.root / "students.dat.tmp").read_bytes(), b"stale temporary")
+        (self.root / "students.dat.tmp").unlink()
+        report = self.root / "ReportCard_247.txt"
+        report.write_bytes(b"earlier report")
+        (self.root / "ReportCard_247.txt.tmp").mkdir()
+        output = self.run_app("3", "247", "y", "0")
+        self.assertNotIn("Report saved to file", output)
+        self.assertIn("Cannot create temporary file", output)
+        self.assertEqual(report.read_bytes(), b"earlier report")
+
+    def test_inaccessible_store_and_backup_failure(self):
+        self.data.mkdir()
+        output = self.run_app("0", status=1)
+        self.assertIn("Cannot open", output)
+        self.assertTrue(self.data.is_dir())
+        self.data.rmdir()
+        original = b"247\nMaya Demo\n20\nComputing\n1\nMath\n92 100\n"
+        self.data.write_bytes(original)
+        (self.root / "students.dat.bak").mkdir()
+        output = self.run_app("0", status=1)
+        self.assertIn("Backup failed", output)
+        self.assertEqual(self.data.read_bytes(), original)
+
+
     def test_grading_thresholds_and_pass_rule(self):
         self.run_app("1", "301", "Demo One", "20", "CS", "2",
                      "Math", "100", "30", "Programming", "300", "270",

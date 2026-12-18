@@ -4,3 +4,8 @@
 # Local student records and generated reports
 students.dat
 ReportCard_*.txt
+/StudentReportCard
+students.dat.tmp
+students.dat.bak
+students.dat.bak.tmp
+ReportCard_*.txt.tmp

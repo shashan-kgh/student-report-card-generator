@@ -30,6 +30,19 @@
 #include <limits>
 #include <sstream>
 #include <cmath>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace std;
 
@@ -99,6 +112,111 @@ int readPositiveInt(const string &prompt) {
         if (value > 0) return value;
         cout << "  [!] Please enter a number greater than zero.\n";
     }
+}
+
+// ------------------------------------------------------------
+//  Checked file operations (the file format is unchanged)
+// ------------------------------------------------------------
+enum class FileState { missing, regular, inaccessible };
+
+FileState fileState(const string &path) {
+#ifdef _WIN32
+    DWORD attributes = GetFileAttributesA(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+                   ? FileState::missing : FileState::inaccessible;
+    }
+    return (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
+                          FILE_ATTRIBUTE_DEVICE))
+               ? FileState::inaccessible : FileState::regular;
+#else
+    struct stat info;
+    if (lstat(path.c_str(), &info) != 0)
+        return errno == ENOENT ? FileState::missing : FileState::inaccessible;
+    return S_ISREG(info.st_mode) ? FileState::regular : FileState::inaccessible;
+#endif
+}
+
+// Use an exclusive temporary file so an abandoned temporary is never overwritten.
+bool reserveTemporary(const string &path) {
+#ifdef _WIN32
+    int fd = _open(path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL,
+                   _S_IREAD | _S_IWRITE);
+    if (fd < 0) return false;
+    if (_close(fd) == 0) return true;
+#else
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return false;
+    if (close(fd) == 0) return true;
+#endif
+    remove(path.c_str());
+    return false;
+}
+
+bool replaceFile(const string &temp, const string &target) {
+#ifdef _WIN32
+    return MoveFileExA(temp.c_str(), target.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return rename(temp.c_str(), target.c_str()) == 0;
+#endif
+}
+
+template <typename Writer>
+bool writeSafely(const string &target, Writer writer) {
+    if (fileState(target) == FileState::inaccessible) {
+        cerr << "  [!] Cannot replace " << target << ".\n";
+        return false;
+    }
+    const string temp = target + ".tmp";
+    if (!reserveTemporary(temp)) {
+        cerr << "  [!] Cannot create temporary file " << temp << ".\n";
+        return false;
+    }
+
+    ofstream out(temp, ios::binary | ios::trunc);
+    bool written = out && writer(out);
+    out.flush();
+    out.close();
+    if (written && out && replaceFile(temp, target)) return true;
+
+    remove(temp.c_str());
+    cerr << "  [!] Could not write or replace " << target << ".\n";
+    return false;
+}
+
+bool copyFileContents(const string &source, ostream &out) {
+    ifstream in(source, ios::binary);
+    if (!in) return false;
+    char buffer[4096];
+    while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
+        out.write(buffer, in.gcount());
+        if (!out) return false;
+    }
+    return in.eof() && !in.bad();
+}
+
+bool readRecordLine(istream &in, string &line) {
+    if (!getline(in, line)) return false;
+    // Accept both LF and CRLF files on any supported platform.
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    return true;
+}
+
+string requiredRecordLine(istream &in) {
+    string line;
+    if (!readRecordLine(in, line)) throw runtime_error("Incomplete record.");
+    return line;
+}
+
+int parseRecordInt(const string &line) {
+    istringstream input(line);
+    int value;
+    if (!(input >> value)) throw runtime_error("Invalid integer in record.");
+    input >> ws;
+    if (!input.eof()) throw runtime_error("Unexpected text in record.");
+    return value;
 }
 
 // ------------------------------------------------------------
@@ -282,40 +400,43 @@ public:
 
     // ----- file handling -----
     // Store each student as lines of text: details, subject count, then subject data.
-    void save(ostream &out) const {
+    bool save(ostream &out) const {
         out << rollNo << '\n' << name << '\n' << age << '\n' << course << '\n'
             << subjects.size() << '\n';
+        out << setprecision(numeric_limits<float>::max_digits10);
         for (const auto &s : subjects)
             out << s.getName() << '\n' << s.getMarks() << ' ' << s.getMaxMarks()
                 << '\n';
+        return static_cast<bool>(out);
     }
 
-    // Read one record in the same order as save(); false ends the loading loop.
+    // Return false only at a clean end of file. Invalid records throw instead.
     bool load(istream &in) {
         string line;
-        try {
-            if (!getline(in, line)) return false;
-            rollNo = stoi(line);
-            getline(in, name);
-            getline(in, line);
-            age = stoi(line);
-            getline(in, course);
-            getline(in, line);
-            int n = stoi(line);
-            subjects.clear();
-            for (int i = 0; i < n; i++) {
-                string sn;
-                float m, mx;
-                getline(in, sn);
-                getline(in, line);
-                istringstream ss(line);
-                ss >> m >> mx;
-                subjects.push_back(Subject(sn, m, mx));
-            }
-            return true;
-        } catch (...) {
-            return false;
+        if (!readRecordLine(in, line)) {
+            if (in.eof() && !in.bad()) return false;
+            throw runtime_error("Could not read record.");
         }
+        int roll = parseRecordInt(line);
+        string studentName = requiredRecordLine(in);
+        int studentAge = parseRecordInt(requiredRecordLine(in));
+        string studentCourse = requiredRecordLine(in);
+        int n = parseRecordInt(requiredRecordLine(in));
+        if (n <= 0) throw runtime_error("Subject count must be positive.");
+
+        Student loaded(roll, studentName, studentAge, studentCourse);
+        for (int i = 0; i < n; i++) {
+            string sn = requiredRecordLine(in);
+            istringstream input(requiredRecordLine(in));
+            float m, mx;
+            if (!(input >> m >> mx))
+                throw runtime_error("Invalid subject marks.");
+            input >> ws;
+            if (!input.eof()) throw runtime_error("Unexpected text after subject marks.");
+            loaded.addSubject(Subject(sn, m, mx));
+        }
+        *this = loaded;
+        return true;
     }
 };
 
@@ -369,9 +490,10 @@ public:
     // Exporting the same roll number again replaces its previous report.
     static bool exportToFile(const Student &s) {
         string fname = "ReportCard_" + to_string(s.getRollNo()) + ".txt";
-        ofstream out(fname);
-        if (!out) return false;
-        print(s, out);
+        if (!writeSafely(fname, [&s](ostream &out) {
+                print(s, out);
+                return static_cast<bool>(out);
+            })) return false;
         cout << "Report saved to file: " << fname << "\n";
         return true;
     }
@@ -392,21 +514,58 @@ private:
     }
 
 public:
-    // Load at startup and save the current collection when the manager is destroyed.
-    StudentManager() { loadFromFile(); }
-    ~StudentManager() { saveToFile(); }
+    bool loadFromFile() {
+        FileState state = fileState(dataFile);
+        if (state == FileState::missing) return true;  // first run
+        if (state != FileState::regular) {
+            cerr << "  [!] Cannot open " << dataFile << ". Data was not changed.\n";
+            return false;
+        }
+        ifstream in(dataFile, ios::binary);
+        if (!in) {
+            cerr << "  [!] Cannot open " << dataFile << ". Data was not changed.\n";
+            return false;
+        }
 
-    void loadFromFile() {
-        ifstream in(dataFile);
-        if (!in) return;  // first run: no file yet
-        Student s;
-        while (s.load(in)) students.push_back(s);
+        // Only publish the new roster when every record has been validated.
+        vector<Student> loaded;
+        try {
+            Student s;
+            while (s.load(in)) {
+                for (const auto &record : loaded)
+                    if (record.getRollNo() == s.getRollNo())
+                        throw runtime_error("Duplicate roll number.");
+                loaded.push_back(s);
+            }
+        } catch (const exception &e) {
+            cerr << "  [!] Cannot load " << dataFile << ", record "
+                 << loaded.size() + 1 << ": " << e.what()
+                 << " Data was not changed.\n";
+            return false;
+        }
+        students.swap(loaded);
+        return true;
     }
 
-    void saveToFile() const {
-        // Rewrite the data file with the current collection.
-        ofstream out(dataFile);
-        for (const auto &s : students) s.save(out);
+    bool saveToFile() const {
+        FileState state = fileState(dataFile);
+        if (state == FileState::inaccessible) {
+            cerr << "  [!] Cannot access " << dataFile << ". Data was not changed.\n";
+            return false;
+        }
+        // Preserve the previous file before replacing it with the current roster.
+        if (state == FileState::regular &&
+            !writeSafely(dataFile + ".bak", [this](ostream &out) {
+                return copyFileContents(dataFile, out);
+            })) {
+            cerr << "  [!] Backup failed. Data was not changed.\n";
+            return false;
+        }
+        return writeSafely(dataFile, [this](ostream &out) {
+            for (const auto &s : students)
+                if (!s.save(out)) return false;
+            return true;
+        });
     }
 
     void addStudent() {
@@ -558,6 +717,7 @@ public:
 // ------------------------------------------------------------
 int main() {
     StudentManager manager;
+    if (!manager.loadFromFile()) return 1;
     int choice;
 
     do {
@@ -581,7 +741,13 @@ int main() {
             case 5: manager.searchByName(); break;
             case 6: manager.rankList(); break;
             case 7: manager.deleteStudent(); break;
-            case 0: cout << "Data saved. Goodbye!\n"; break;
+            case 0:
+                if (!manager.saveToFile()) {
+                    cerr << "  [!] Save failed. Goodbye.\n";
+                    return 1;
+                }
+                cout << "Data saved. Goodbye!\n";
+                break;
             default: cout << "  [!] Invalid choice.\n";
         }
     } while (choice != 0);

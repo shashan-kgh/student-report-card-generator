@@ -12,24 +12,27 @@ Enter student and subject details once, then use the same records to update mark
 
 | Menu | Action and input | Output or effect | Implementation |
 | --- | --- | --- | --- |
-| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Roll numbers must be positive and unique. Age must be 1–150, required text fields must be nonblank, subject counts and maximum marks must be positive, and subject names must be unique within a student. | [`StudentManager::addStudent`](StudentReportCard.cpp#L412) |
-| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L457) |
-| **3** | Enter a roll number to generate a report. Enter `y` to export it. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Export writes `ReportCard_<roll>.txt`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L470) |
-| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Non-finite marks or marks outside the subject's allowed range are rejected and can be retried. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L482) |
-| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L517) |
-| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L532) |
-| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L504) |
-| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L559) |
+| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Roll numbers must be positive and unique. Age must be 1–150, required text fields must be nonblank, subject counts and maximum marks must be positive, and subject names must be unique within a student. | [`StudentManager::addStudent`](StudentReportCard.cpp#L571) |
+| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L616) |
+| **3** | Enter a roll number to generate a report. Enter `y` to export it. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Export writes `ReportCard_<roll>.txt`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L629) |
+| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Non-finite marks or marks outside the subject's allowed range are rejected and can be retried. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L641) |
+| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L676) |
+| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L691) |
+| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L663) |
+| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L718) |
 
 ## How it works
 
 ```mermaid
 flowchart TD
     Start["Launch the program"] --> Init["main creates StudentManager"]
-    Init --> Existing{"Can students.dat be opened?"}
-    Existing -->|Yes| Load["Load records into memory"]
-    Existing -->|No| Empty["Start with an empty roster"]
-    Load --> Menu["Display the numbered menu"]
+    Init --> Existing{"Data file status"}
+    Existing -->|Missing| Empty["Start with an empty roster"]
+    Existing -->|Present| Load["Validate and load every record"]
+    Existing -->|Inaccessible| Error["Report error and exit without saving"]
+    Load --> Valid{"All records valid?"}
+    Valid -->|No| Error
+    Valid -->|Yes| Menu["Display the numbered menu"]
     Empty --> Menu
     Menu --> Choice{"Read menu choice"}
     Choice -->|"Invalid input or option"| Retry["Show a message and prompt again"]
@@ -47,8 +50,10 @@ flowchart TD
     Export -->|Yes| File["Attempt to write ReportCard_<roll>.txt"]
     Export -->|No| Menu
     File --> Menu
-    Choice -->|"0"| Save["Rewrite students.dat when the manager is destroyed"]
-    Save --> Exit["Exit"]
+    Choice -->|"0"| Save["Back up and safely replace students.dat"]
+    Save --> Saved{"Saved successfully?"}
+    Saved -->|Yes| Exit["Report success and exit"]
+    Saved -->|No| Error
 ```
 
 ### Code structure and grading
@@ -74,7 +79,7 @@ Pass/fail is calculated separately from the letter grade. A student needs at lea
 
 ## Data storage
 
-`students.dat` is a local runtime file and is excluded from the GitHub repository. A fresh clone starts with an empty roster. When you choose **0 · Save & Exit**, the app creates the file in the directory where you launched it, provided that directory is writable. On later runs, the app reads the file at startup and rewrites it on normal exit. There is no database server, connection string, SQL schema, or separate configuration step.
+`students.dat` is a local runtime file and is excluded from the GitHub repository. A fresh clone starts with an empty roster. When you choose **0 · Save & Exit**, the app creates the file in the directory where you launched it, provided that directory is writable. On later runs, the app validates every record at startup. An incomplete, malformed, duplicate, or unreadable file causes startup to stop without modifying it. On save, the previous file is copied to `students.dat.bak` and the new roster is written to a temporary file before replacing the original. An unsuccessful save reports an error and preserves the original. There is no database server, connection string, SQL schema, or separate configuration step.
 
 | Record part | Stored values | Layout |
 | --- | --- | --- |
@@ -199,12 +204,12 @@ There is no GitHub Actions workflow or hosted deployment. The application is bui
 | The compiler cannot find `StudentReportCard.cpp` | Run the build command from the project directory. |
 | Records are missing after restart | Launch from the same working directory and check for `students.dat`. Exit through option **0** and make sure the directory is writable. |
 | Subject update says the subject was not found | Enter the exact subject name, including capitalization. |
-| A report export does not appear | Enter `y` when prompted and look in the launch directory. Check that you can write there. Exporting the same roll number replaces its previous report. |
-| A data file stops loading partway through | The loader stops when it cannot parse a record. Back up the file before saving over it and check the record layout against [Data storage](#data-storage). |
+| A report export does not appear | Enter `y` when prompted and look in the launch directory. Check that you can write there. A successful export for the same roll number replaces its previous report. |
+| A data file stops loading partway through | Startup stops without changing the data file. Check the record layout against [Data storage](#data-storage) and recover a valid copy from the backup if needed. |
 
 ## Limitations and possible improvements
 
-Records are stored locally in plain text. The app has no accounts, shared access, or graphics. Possible additions include clearer feedback for file errors, stronger input validation, and automated checks for grading and storage.
+Records are stored locally in plain text. The app has no accounts, shared access, or graphics. Possible additions include a graphical interface and automated checks for grading and storage.
 
 ## License
 
