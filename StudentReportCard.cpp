@@ -30,6 +30,8 @@
 #include <limits>
 #include <sstream>
 #include <cmath>
+#include <locale>
+#include "ReportEncoding.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -501,6 +503,43 @@ public:
         cout << "Report saved to file: " << fname << "\n";
         return true;
     }
+
+    static bool exportToJSON(const Student &s) {
+        string fname = "ReportCard_" + to_string(s.getRollNo()) + ".json";
+        if (!writeSafely(fname, [&s](ostream &out) {
+                using ReportEncoding::jsonString;
+                out.imbue(locale::classic());
+                out << setprecision(numeric_limits<float>::max_digits10)
+                    << "{\n  \"rollNo\": " << s.getRollNo()
+                    << ",\n  \"name\": " << jsonString(s.getName())
+                    << ",\n  \"age\": " << s.getAge()
+                    << ",\n  \"course\": " << jsonString(s.getCourse())
+                    << ",\n  \"subjects\": [\n";
+                bool first = true;
+                for (const auto &sub : s.getSubjects()) {
+                    if (!first) out << ",\n";
+                    first = false;
+                    float percent = sub.getMarks() / sub.getMaxMarks() * 100.0f;
+                    out << "    {\"name\": " << jsonString(sub.getName())
+                        << ", \"marks\": " << sub.getMarks()
+                        << ", \"maxMarks\": " << sub.getMaxMarks()
+                        << ", \"percentage\": " << percent
+                        << ", \"grade\": " << jsonString(Student::gradeFor(percent))
+                        << "}";
+                }
+                out << "\n  ],\n  \"totalMarks\": "
+                    << setprecision(numeric_limits<double>::max_digits10) << s.getTotal()
+                    << ",\n  \"maxTotalMarks\": " << s.getMaxTotal()
+                    << setprecision(numeric_limits<float>::max_digits10)
+                    << ",\n  \"percentage\": " << s.getPercentage()
+                    << ",\n  \"grade\": " << jsonString(s.getGrade())
+                    << ",\n  \"result\": " << jsonString(s.hasPassed() ? "PASS" : "FAIL")
+                    << "\n}\n";
+                return static_cast<bool>(out);
+            })) return false;
+        cout << "Report saved to file: " << fname << "\n";
+        return true;
+    }
 };
 
 // ------------------------------------------------------------
@@ -638,8 +677,9 @@ public:
             return;
         }
         ReportCard::print(*s);
-        string ans = readLine("Export this report to a text file? (y/n): ");
+        string ans = readLine("Export report? (y = text, j = JSON, n = no): ");
         if (ans == "y" || ans == "Y") ReportCard::exportToFile(*s);
+        else if (ans == "j" || ans == "J") ReportCard::exportToJSON(*s);
     }
 
     void updateMarks() {

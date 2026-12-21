@@ -1,5 +1,6 @@
 """Regression tests for the command-line application (Python 3, no dependencies)."""
 from pathlib import Path
+import json
 import os
 import subprocess
 import tempfile
@@ -29,7 +30,8 @@ class ReportCardTests(unittest.TestCase):
     def run_app(self, *lines, status=0):
         result = subprocess.run([str(self.binary)], cwd=self.root,
                                 input="\n".join(lines) + "\n", text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf-8", errors="replace", timeout=5)
         self.assertEqual(result.returncode, status, result.stdout)
         return result.stdout
 
@@ -169,6 +171,32 @@ class ReportCardTests(unittest.TestCase):
                 self.assertIn(f"Grade      : {grade}\n", report)
                 self.assertIn(f"Result     : {result}", report)
 
+
+
+    def test_json_export_preserves_values_and_escapes_text(self):
+        name = 'Maya "Demo" \\ café 😀'
+        course = "Computer\tScience"
+        subject = 'Programming "Basics"'
+        self.data.write_bytes(
+            f"247\n{name}\n20\n{course}\n1\n{subject}\n92 100\n".encode("utf-8"))
+        output = self.run_app("3", "247", "j", "0")
+        self.assertIn("Report saved to file: ReportCard_247.json", output)
+        report = json.loads((self.root / "ReportCard_247.json").read_text(encoding="utf-8"))
+        self.assertEqual(report, {"rollNo": 247, "name": name, "age": 20,
+                         "course": course, "subjects": [{"name": subject, "marks": 92,
+                         "maxMarks": 100, "percentage": 92, "grade": "A+"}],
+                         "totalMarks": 92, "maxTotalMarks": 100, "percentage": 92,
+                         "grade": "A+", "result": "PASS"})
+
+    def test_failed_json_export_preserves_previous_report(self):
+        self.data.write_text("247\nMaya Demo\n20\nCS\n1\nMath\n92 100\n")
+        report = self.root / "ReportCard_247.json"
+        report.write_bytes(b"previous report")
+        (self.root / "ReportCard_247.json.tmp").mkdir()
+        output = self.run_app("3", "247", "j", "0")
+        self.assertNotIn("Report saved to file", output)
+        self.assertIn("Cannot create temporary file", output)
+        self.assertEqual(report.read_bytes(), b"previous report")
 
 
 if __name__ == "__main__":

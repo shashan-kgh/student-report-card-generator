@@ -9,3 +9,5 @@ students.dat.tmp
 students.dat.bak
 students.dat.bak.tmp
 ReportCard_*.txt.tmp
+ReportCard_*.json
+ReportCard_*.json.tmp
