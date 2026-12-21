@@ -11,3 +11,5 @@ students.dat.bak.tmp
 ReportCard_*.txt.tmp
 ReportCard_*.json
 ReportCard_*.json.tmp
+ReportCard_*.pdf
+ReportCard_*.pdf.tmp

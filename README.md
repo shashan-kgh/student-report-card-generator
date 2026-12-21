@@ -12,14 +12,14 @@ Enter student and subject details once, then use the same records to update mark
 
 | Menu | Action and input | Output or effect | Implementation |
 | --- | --- | --- | --- |
-| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Roll numbers must be positive and unique. Age must be 1–150, required text fields must be nonblank, subject counts and maximum marks must be positive, and subject names must be unique within a student. | [`StudentManager::addStudent`](StudentReportCard.cpp#L614) |
-| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L659) |
-| **3** | Enter a roll number to generate a report. Enter `y` for text or `j` for JSON. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Exports write `ReportCard_<roll>.txt` or `ReportCard_<roll>.json`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L672) |
-| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Non-finite marks or marks outside the subject's allowed range are rejected and can be retried. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L685) |
-| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L720) |
-| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L735) |
-| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L707) |
-| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L762) |
+| **1** | Add a student. Enter a unique roll number, name, age, course, subject count, and each subject's name, maximum marks, and marks earned. | Adds the student to the roster for the session. Roll numbers must be positive and unique. Age must be 1–150, required text fields must be nonblank, subject counts and maximum marks must be positive, and subject names must be unique within a student. | [`StudentManager::addStudent`](StudentReportCard.cpp#L642) |
+| **2** | List all students. | Shows roll number, name, age, course, overall percentage, grade, and the student count. | [`StudentManager::showAll`](StudentReportCard.cpp#L687) |
+| **3** | Enter a roll number to generate a report. Enter `y` for text, `p` for PDF, or `j` for JSON. | Displays subject marks, percentages and grades, plus the overall total, percentage, grade, and pass/fail result. Exports write `ReportCard_<roll>.txt`, `.pdf`, or `.json`. | [`StudentManager::generateReport`](StudentReportCard.cpp#L700) |
+| **4** | Enter a roll number, exact subject name, and new marks. | Updates the first matching subject for that student. Non-finite marks or marks outside the subject's allowed range are rejected and can be retried. | [`StudentManager::updateMarks`](StudentReportCard.cpp#L714) |
+| **5** | Enter all or part of a name. | Prints matching students using a case-insensitive substring search. | [`StudentManager::searchByName`](StudentReportCard.cpp#L749) |
+| **6** | Open the rank list. | Prints the roster in descending order of overall percentage without changing its stored order. | [`StudentManager::rankList`](StudentReportCard.cpp#L764) |
+| **7** | Enter a roll number to delete a student. | Removes that record from the session. Previously exported reports remain separate files. | [`StudentManager::deleteStudent`](StudentReportCard.cpp#L736) |
+| **0** | Save and exit. | Rewrites `students.dat` with the current roster and closes the program. | [`main`](StudentReportCard.cpp#L791) |
 
 ## How it works
 
@@ -47,7 +47,7 @@ flowchart TD
     Found -->|No| Menu
     Found -->|Yes| Print["Print report and ask whether to export"]
     Print --> Export{"Export requested?"}
-    Export -->|Text or JSON| File["Safely write the selected report format"]
+    Export -->|TXT, PDF, or JSON| File["Safely write the selected report format"]
     Export -->|No| Menu
     File --> Menu
     Choice -->|"0 or input closed"| Save["Back up and safely replace students.dat"]
@@ -75,7 +75,7 @@ Pass/fail is calculated separately from the letter grade. A student needs at lea
 | C++11 | Application logic, data models, and terminal interface |
 | C++ standard library | Vectors, sorting, numeric parsing, formatted console output, and file streams |
 | GCC or Apple Clang | Build the application from its single source file |
-| Plain-text files and JSON | Local records and exported reports |
+| TXT, PDF, and JSON | Local storage (TXT) and report exports |
 
 ## Data storage
 
@@ -96,7 +96,8 @@ To inspect or back up records, choose **0 · Save & Exit**, then open or copy `s
 ```text
 .
 ├── StudentReportCard.cpp  # Entry point, models, menu, grading, and storage
-├── ReportEncoding.h      # JSON text escaping
+├── ReportEncoding.h      # Unicode decoding and JSON escaping
+├── ReportPdf.h           # Standalone paginated PDF writer
 ├── tests/
 │   └── test_regressions.py # Command-line regression checks (Python 3)
 ├── README.md              # Setup and usage guide
@@ -104,7 +105,7 @@ To inspect or back up records, choose **0 · Save & Exit**, then open or copy `s
 └── .gitignore             # Local records, reports, and Windows executables
 ```
 
-The tree shows the files intended for GitHub. The app generates `students.dat` and TXT or JSON report exports locally. Git ignores them and their temporary files.
+The tree shows the files intended for GitHub. The app generates `students.dat` and TXT, PDF, or JSON report exports locally. Git ignores them and their temporary files.
 
 ## Setup
 
@@ -171,7 +172,7 @@ Run the build and launch commands below from the project directory. A successful
 
 1. For a sample report, choose **1 · Add new student**. Use an unused roll number such as `247`. Enter `Maya Demo`, age `20`, and course `Computer Science`. Add one subject, `Programming`, with maximum marks `100` and marks earned `92`. For an existing student, start at step 2.
 2. Choose **3 · Generate report card** and enter the student's roll number. The report appears in the terminal.
-3. At the export prompt, enter `y` for TXT or `j` for JSON. The app immediately saves the selected report in the directory where you launched it. For roll number `247`, open `ReportCard_247.txt` or `ReportCard_247.json` in any text editor. If you launched the app from the project directory, look for the file there.
+3. At the export prompt, enter `y` for TXT, `p` for PDF, or `j` for JSON. The app immediately saves the selected report in the directory where you launched it. For roll number `247`, open `ReportCard_247.txt` or `ReportCard_247.json` in a text editor, or `ReportCard_247.pdf` in a PDF viewer. If you launched the app from the project directory, look for the file there.
 4. Choose **0 · Save & Exit** to keep the student record for future sessions. The exported report is already saved.
 
 Report excerpt from the sample above:
@@ -182,6 +183,8 @@ Report excerpt from the sample above:
  Grade      : A+
  Result     : PASS
 ```
+
+PDF exports produce an A4 report with a subject table, totals, grading, and page numbers. Long names wrap and multiple pages are supported. PDF generation uses standard built-in fonts and needs no external libraries. Printable ASCII and Latin-1 characters are shown directly; other Unicode characters appear as code-point labels, while JSON preserves the complete Unicode text.
 
 JSON exports contain student details, a subjects array with numeric marks and percentages, totals, grade, and result. Strings are escaped so the file can be read by JSON parsers.
 
@@ -195,7 +198,7 @@ Screenshot placeholders for future captures using fictional data:
 
 ## Testing and verification
 
-The regression suite uses Python 3 and a C++11 compiler (GCC by default; set the CXX environment variable to use another compiler). Run it from the repository root with `python tests/test_regressions.py`. The tests compile the application and use temporary directories and fictional records, including JSON parsing and export failure checks. For a manual check, run the [sample walkthrough](#save-a-report-card-as-a-text-file) in an empty working directory using a fresh build. Verify that `ReportCard_247.txt` contains `92.00 %`, then restart from that same directory and confirm the roster contains the sample record. To check other paths, use **5** to find `Maya`, **4** to update `Programming`, **6** to view the ranking, and **7** to remove the test record.
+The regression suite uses Python 3 and a C++11 compiler (GCC by default; set the CXX environment variable to use another compiler). Run it from the repository root with `python tests/test_regressions.py`. The tests compile the application and use temporary directories and fictional records, including JSON parsing, PDF structure and pagination, and export failure checks. For a manual check, run the [sample walkthrough](#save-a-report-card-as-a-text-file) in an empty working directory using a fresh build. Verify that `ReportCard_247.txt` contains `92.00 %`, then restart from that same directory and confirm the roster contains the sample record. To check other paths, use **5** to find `Maya`, **4** to update `Programming`, **6** to view the ranking, and **7** to remove the test record.
 
 There is no GitHub Actions workflow or hosted deployment. The application is built and run locally.
 

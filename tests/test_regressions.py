@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -194,6 +195,47 @@ class ReportCardTests(unittest.TestCase):
         report.write_bytes(b"previous report")
         (self.root / "ReportCard_247.json.tmp").mkdir()
         output = self.run_app("3", "247", "j", "0")
+        self.assertNotIn("Report saved to file", output)
+        self.assertIn("Cannot create temporary file", output)
+        self.assertEqual(report.read_bytes(), b"previous report")
+
+    def test_pdf_export_contains_paginated_report_and_valid_offsets(self):
+        subjects = ["Programming (Basics) \\ café"] + [
+            f"Subject {i} with a deliberately long name" for i in range(1, 65)]
+        self.data.write_bytes(("247\nMaya Demo\n20\nComputer Science\n65\n" +
+            "".join(f"{name}\n92 100\n" for name in subjects)).encode("utf-8"))
+        output = self.run_app("3", "247", "p", "0")
+        self.assertIn("Report saved to file: ReportCard_247.pdf", output)
+        pdf = (self.root / "ReportCard_247.pdf").read_bytes()
+        self.assertTrue(pdf.startswith(b"%PDF-1.4"))
+        self.assertTrue(pdf.endswith(b"%%EOF\n"))
+        xref = int(re.search(rb"startxref\n(\d+)\n%%EOF", pdf).group(1))
+        self.assertEqual(pdf[xref:xref + 4], b"xref")
+        entries = pdf[xref:].splitlines()
+        count = int(entries[1].split()[1])
+        for number, entry in enumerate(entries[3:count + 2], start=1):
+            offset = int(entry[:10])
+            self.assertTrue(pdf[offset:].startswith(f"{number} 0 obj\n".encode()))
+        pages = int(re.search(rb"/Type /Pages /Count (\d+)", pdf).group(1))
+        self.assertGreater(pages, 1)
+        self.assertEqual(len(re.findall(rb"/Type /Page /Parent", pdf)), pages)
+        text = "\n".join(bytes.fromhex(chunk.decode()).decode("cp1252")
+                         for chunk in re.findall(rb"<([0-9A-F]*)> Tj", pdf))
+        self.assertIn("Maya Demo", text)
+        self.assertIn("Programming (Basics) \\ café", text)
+        self.assertIn("Subject 64", text)
+        self.assertIn("Total: 5980 / 6500", text)
+        self.assertIn("Percentage: 92.00 %", text)
+        self.assertIn("Grade: A+", text)
+        self.assertIn("Result: PASS", text)
+        self.assertIn(f"Page {pages} of {pages}", text)
+
+    def test_failed_pdf_export_preserves_previous_report(self):
+        self.data.write_text("247\nMaya Demo\n20\nCS\n1\nMath\n92 100\n")
+        report = self.root / "ReportCard_247.pdf"
+        report.write_bytes(b"previous report")
+        (self.root / "ReportCard_247.pdf.tmp").mkdir()
+        output = self.run_app("3", "247", "p", "0")
         self.assertNotIn("Report saved to file", output)
         self.assertIn("Cannot create temporary file", output)
         self.assertEqual(report.read_bytes(), b"previous report")

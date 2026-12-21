@@ -32,6 +32,7 @@
 #include <cmath>
 #include <locale>
 #include "ReportEncoding.h"
+#include "ReportPdf.h"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -540,6 +541,33 @@ public:
         cout << "Report saved to file: " << fname << "\n";
         return true;
     }
+
+    static bool exportToPDF(const Student &s) {
+        string fname = "ReportCard_" + to_string(s.getRollNo()) + ".pdf";
+        if (!writeSafely(fname, [&s](ostream &out) {
+                ReportPdf::Document pdf(s.getRollNo());
+                pdf.addText("Name: " + s.getName());
+                pdf.addText("Age: " + to_string(s.getAge()));
+                pdf.addText("Course: " + s.getCourse());
+                pdf.addText("");
+                pdf.beginSubjects();
+                size_t index = 1;
+                for (const auto &sub : s.getSubjects()) {
+                    float percent = sub.getMarks() / sub.getMaxMarks() * 100.0f;
+                    pdf.addSubject(index++, sub.getName(), sub.getMarks(),
+                                   sub.getMaxMarks(), percent, Student::gradeFor(percent));
+                }
+                pdf.endSubjects();
+                pdf.addText("Total: " + ReportPdf::number(s.getTotal()) + " / " +
+                            ReportPdf::number(s.getMaxTotal()));
+                pdf.addText("Percentage: " + ReportPdf::number(s.getPercentage(), true) + " %");
+                pdf.addText("Grade: " + s.getGrade());
+                pdf.addText(string("Result: ") + (s.hasPassed() ? "PASS" : "FAIL"));
+                return pdf.write(out);
+            })) return false;
+        cout << "Report saved to file: " << fname << "\n";
+        return true;
+    }
 };
 
 // ------------------------------------------------------------
@@ -677,8 +705,9 @@ public:
             return;
         }
         ReportCard::print(*s);
-        string ans = readLine("Export report? (y = text, j = JSON, n = no): ");
+        string ans = readLine("Export report? (y = text, p = PDF, j = JSON, n = no): ");
         if (ans == "y" || ans == "Y") ReportCard::exportToFile(*s);
+        else if (ans == "p" || ans == "P") ReportCard::exportToPDF(*s);
         else if (ans == "j" || ans == "J") ReportCard::exportToJSON(*s);
     }
 
