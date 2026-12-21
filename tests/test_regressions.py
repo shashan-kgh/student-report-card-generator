@@ -240,6 +240,51 @@ class ReportCardTests(unittest.TestCase):
         self.assertIn("Cannot create temporary file", output)
         self.assertEqual(report.read_bytes(), b"previous report")
 
+    def test_export_menu_individual_formats_and_cancel(self):
+        self.data.write_text("247\nMaya Demo\n20\nCS\n1\nMath\n92 100\n")
+        output = self.run_app("3", "247", "invalid", "9", "0", "0")
+        self.assertIn("Select export format", output)
+        self.assertEqual(output.count("Invalid export choice"), 2)
+        self.assertEqual(list(self.root.glob("ReportCard_*")), [])
+        for choice, extension in (("1", "txt"), ("2", "pdf"), ("3", "json")):
+            with self.subTest(choice=choice):
+                output = self.run_app("3", "247", choice, "0")
+                target = self.root / f"ReportCard_247.{extension}"
+                self.assertIn(f"Report saved to file: {target.name}", output)
+                self.assertTrue(target.is_file())
+                target.unlink()
+
+    def test_export_all_formats_and_partial_failure(self):
+        original = "247\nMaya Demo\n20\nCS\n1\nMath\n92 100\n"
+        self.data.write_text(original)
+        output = self.run_app("3", "247", "4", "0")
+        self.assertIn("All report formats saved successfully", output)
+        for extension in ("txt", "pdf", "json"):
+            self.assertTrue((self.root / f"ReportCard_247.{extension}").is_file())
+        self.assertIn("Percentage : 92.00 %", (self.root / "ReportCard_247.txt").read_text())
+        report = json.loads((self.root / "ReportCard_247.json").read_text())
+        self.assertEqual((report["percentage"], report["grade"], report["result"]),
+                         (92, "A+", "PASS"))
+        pdf = (self.root / "ReportCard_247.pdf").read_bytes()
+        self.assertIn(b"<50657263656E746167653A2039322E30302025>", pdf)
+        previous = (self.root / "ReportCard_247.txt").read_bytes()
+        (self.root / "ReportCard_247.txt.tmp").mkdir()
+        (self.root / "ReportCard_247.pdf").unlink()
+        (self.root / "ReportCard_247.json").unlink()
+        output = self.run_app("3", "247", "4", "0")
+        self.assertIn("One or more report formats could not be saved", output)
+        self.assertNotIn("All report formats saved successfully", output)
+        self.assertEqual((self.root / "ReportCard_247.txt").read_bytes(), previous)
+        self.assertTrue((self.root / "ReportCard_247.pdf").is_file())
+        self.assertTrue((self.root / "ReportCard_247.json").is_file())
+
+    def test_eof_at_export_menu_does_not_create_report(self):
+        self.data.write_text("247\nMaya Demo\n20\nCS\n1\nMath\n92 100\n")
+        output = self.run_app("3", "247")
+        self.assertIn("Input ended", output)
+        self.assertEqual(list(self.root.glob("ReportCard_*")), [])
+        self.assertIn("Maya Demo", self.data.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

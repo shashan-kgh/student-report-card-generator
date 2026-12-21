@@ -705,10 +705,41 @@ public:
             return;
         }
         ReportCard::print(*s);
-        string ans = readLine("Export report? (y = text, p = PDF, j = JSON, n = no): ");
-        if (ans == "y" || ans == "Y") ReportCard::exportToFile(*s);
-        else if (ans == "p" || ans == "P") ReportCard::exportToPDF(*s);
-        else if (ans == "j" || ans == "J") ReportCard::exportToJSON(*s);
+        cout << "\nSelect export format:\n"
+             << " 1. Text (.txt)\n"
+             << " 2. PDF  (.pdf)\n"
+             << " 3. JSON (.json)\n"
+             << " 4. All formats\n"
+             << " 0. Cancel\n";
+        while (true) {
+            string ans = readLine("Enter export choice: ");
+            if (ans == "0" || ans == "n" || ans == "N") return;
+            // Retain the previous export shortcuts for existing users.
+            if (ans == "1" || ans == "y" || ans == "Y") {
+                ReportCard::exportToFile(*s);
+                return;
+            }
+            if (ans == "2" || ans == "p" || ans == "P") {
+                ReportCard::exportToPDF(*s);
+                return;
+            }
+            if (ans == "3" || ans == "j" || ans == "J") {
+                ReportCard::exportToJSON(*s);
+                return;
+            }
+            if (ans == "4") {
+                // Attempt every format, even if another export fails.
+                bool textSaved = ReportCard::exportToFile(*s);
+                bool pdfSaved = ReportCard::exportToPDF(*s);
+                bool jsonSaved = ReportCard::exportToJSON(*s);
+                if (textSaved && pdfSaved && jsonSaved)
+                    cout << "All report formats saved successfully.\n";
+                else
+                    cerr << "  [!] One or more report formats could not be saved.\n";
+                return;
+            }
+            cout << "  [!] Invalid export choice. Enter 0-4.\n";
+        }
     }
 
     void updateMarks() {
